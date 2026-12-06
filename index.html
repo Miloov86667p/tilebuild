@@ -144,9 +144,19 @@ const OWNER_EMAIL='milokanderok@gmail.com',PHONE='+380752154701';
 /* ===================== */
 const fapp=initializeApp(FB),auth=getAuth(fapp),fdb=initializeFirestore(fapp,{experimentalForceLongPolling:true,useFetchStreams:false});
 const sd=s=>s.docs.map(d=>({id:d.id,data:()=>d.data()}));
+/* Живое обновление: сначала обычная подписка; если она молчит (сеть/прокси режут потоки), переходим на периодический опрос */
+const pollers=new Set(),after=r=>{pollers.forEach(g=>g());return r};
+const live=(listen,read,f,e)=>{
+  let got=false,dead=false,un=null,poll=null;
+  const go=async()=>{try{f(await read())}catch(x){e&&e(x)}};
+  const startPoll=()=>{if(poll||dead)return;if(un){try{un()}catch(_){}un=null}pollers.add(go);go();poll=setInterval(()=>{if(!document.hidden)go()},45000)};
+  un=listen(x=>{got=true;f(x)},x=>{if(!got)startPoll();else e&&e(x)});
+  setTimeout(()=>{if(!got)startPoll()},5000);
+  return()=>{dead=true;pollers.delete(go);clearInterval(poll);if(un)try{un()}catch(_){}};
+};
 const db={
-  collection:n=>({onSnapshot:(f,e)=>onSnapshot(collection(fdb,n),s=>f(sd(s)),e),add:d=>addDoc(collection(fdb,n),d),get:async()=>({docs:sd(await getDocs(collection(fdb,n)))})}),
-  doc:p=>{const r=doc(fdb,p);return{get:async()=>{const x=await getDoc(r);return{exists:x.exists(),data:()=>x.data()}},set:d=>setDoc(r,d),update:d=>updateDoc(r,d),delete:()=>deleteDoc(r),onSnapshot:(f,e)=>onSnapshot(r,x=>f({exists:x.exists(),data:()=>x.data()}),e)}}
+  collection:n=>({onSnapshot:(f,e)=>live((ok,er)=>onSnapshot(collection(fdb,n),s=>ok(sd(s)),er),async()=>sd(await getDocs(collection(fdb,n))),f,e),add:d=>addDoc(collection(fdb,n),d).then(after),get:async()=>({docs:sd(await getDocs(collection(fdb,n)))})}),
+  doc:p=>{const r=doc(fdb,p),pk=x=>({exists:x.exists(),data:()=>x.data()});return{get:async()=>pk(await getDoc(r)),set:d=>setDoc(r,d).then(after),update:d=>updateDoc(r,d).then(after),delete:()=>deleteDoc(r).then(after),onSnapshot:(f,e)=>live((ok,er)=>onSnapshot(r,x=>ok(pk(x)),er),async()=>pk(await getDoc(r)),f,e)}}
 };
 const $=(t,a,...k)=>{const e=document.createElement(t);for(const x in a||{})x==='class'?e.className=a[x]:x.startsWith('on')?e.addEventListener(x.slice(2),a[x]):e.setAttribute(x,a[x]);k.flat().forEach(c=>e.append(c));return e};
 const sv=(t,a,...k)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const x in a||{})e.setAttribute(x,a[x]);k.flat().forEach(c=>e.append(c));return e};
