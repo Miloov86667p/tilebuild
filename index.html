@@ -561,13 +561,13 @@ const shell=(...k)=>$('div',{class:'auth'},$('div',{class:'lg'},logo(72),'TileBu
 async function init(u){
   S.me=u.uid;S.acct=u.email;S.owner=u.email.toLowerCase()===OWNER_EMAIL.toLowerCase();S.names[u.uid]=u.displayName||u.email.split('@')[0];
   app.replaceChildren(shell($('p',{class:'m',style:'text-align:center'},'Загрузка…')));
-  setTimeout(()=>{if(!S.ready)errView('timeout')},25000);
+  setTimeout(async()=>{if(S.ready)return;let d='';try{const r=await fetch('https://firestore.googleapis.com/v1/projects/'+FB.projectId+'/databases/(default)/documents/roles?pageSize=1&key='+FB.apiKey);let j={};try{j=await r.json()}catch(_){}d='проверка базы: HTTP '+r.status+' '+((j.error&&(j.error.status+' — '+j.error.message))||'')}catch(e){d='проверка базы: нет связи с firestore.googleapis.com ('+(e&&e.message)+')'}errView('timeout. '+d+'. Шаг: '+(S.step||'?'))},25000);
   try{
-    const me=db.doc('profiles/'+S.me);if(S.owner&&!(await me.get()).exists)await me.set({joinedAt:Date.now(),phone:''});
+    S.step='профиль';const me=db.doc('profiles/'+S.me);if(S.owner&&!(await me.get()).exists)await me.set({joinedAt:Date.now(),phone:''});S.step='роль';
     if(S.owner)await db.doc('roles/'+S.me).set({role:'owner',perms:defPerms('senior')});
-    (await db.collection('roles').get()).docs.forEach(d=>{S.roles[d.id]=d.data().role;S.perms[d.id]=d.data().perms||{}});
+    S.step='список ролей';(await db.collection('roles').get()).docs.forEach(d=>{S.roles[d.id]=d.data().role;S.perms[d.id]=d.data().perms||{}});
   }catch(e){return errView(e)}
-  const sub=(n,f)=>db.collection(n).onSnapshot(s=>{f(s.docs);refresh()},e=>errView(e));
+  S.step='подписки';const sub=(n,f)=>db.collection(n).onSnapshot(s=>{f(s.docs);refresh()},e=>errView(e));
   const list=k=>d=>S[k]=d.map(x=>({id:x.id,...x.data()}));
   sub('sites',list('sites'));sub('requests',list('reqs'));sub('tasks',list('tasks'));sub('checkins',list('checks'));sub('reports',list('reps'));
   sub('profiles',d=>{S.profs={};d.forEach(x=>S.profs[x.id]=x.data());S.ready=true});
